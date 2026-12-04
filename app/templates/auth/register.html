@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+
+{% block title %}Create Account - Gladtidings Help Desk{% endblock %}
+
+{% block content %}
+<div class="min-h-[calc(100vh-200px)] flex items-center justify-center">
+    <div class="w-full max-w-md">
+        <div class="text-center mb-8">
+            <h1 class="text-3xl font-bold text-gray-900">Create Your Account</h1>
+            <p class="text-gray-600 mt-2">Start submitting tickets in minutes</p>
+        </div>
+
+        <div class="card p-8">
+            <form hx-post="/api/auth/register" hx-target="#register-form" hx-swap="outerHTML" id="register-form" class="space-y-6">
+                {% if error %}
+                <div class="bg-red-50 border border-red-200 text-red-800 p-4 rounded-lg" role="alert">
+                    {{ error }}
+                </div>
+                {% endif %}
+
+                <div>
+                    <label for="full_name" class="label">Full Name</label>
+                    <input type="text" id="full_name" name="full_name" autocomplete="name"
+                        class="input mt-1" placeholder="John Doe">
+                </div>
+
+                <div>
+                    <label for="organization" class="label">School / Institution</label>
+                    <input type="text" id="organization" name="organization" autocomplete="organization"
+                        class="input mt-1" placeholder="Springfield Primary School">
+                </div>
+
+                <div>
+                    <label for="email" class="label">Email Address</label>
+                    <input type="email" id="email" name="email" required autocomplete="email"
+                        class="input mt-1" placeholder="you@school.edu">
+                </div>
+
+                <div>
+                    <label for="phone" class="label">Phone (optional)</label>
+                    <input type="tel" id="phone" name="phone" autocomplete="tel"
+                        class="input mt-1" placeholder="+260 97 123 4567">
+                </div>
+
+                <div>
+                    <label for="password" class="label">Password</label>
+                    <input type="password" id="password" name="password" required autocomplete="new-password"
+                        class="input mt-1" placeholder="••••••••" minlength="8">
+                    <p class="text-xs text-gray-500 mt-1">At least 8 characters</p>
+                </div>
+
+                <div>
+                    <label for="confirm_password" class="label">Confirm Password</label>
+                    <input type="password" id="confirm_password" name="confirm_password" required autocomplete="new-password"
+                        class="input mt-1" placeholder="••••••••">
+                </div>
+
+                <div class="flex items-start gap-2">
+                    <input type="checkbox" id="terms" name="terms" required class="mt-1 rounded border-gray-300 text-primary-600 focus:ring-primary-500">
+                    <label for="terms" class="text-sm text-gray-600">
+                        I agree to the <a href="/terms" class="text-primary-600 hover:underline">Terms of Service</a>
+                        and <a href="/privacy" class="text-primary-600 hover:underline">Privacy Policy</a>
+                    </label>
+                </div>
+
+                <button type="submit" class="btn-primary w-full" id="register-btn">
+                    <span class="btn-text">Create Account</span>
+                    <span class="btn-loading hidden">
+                        <svg class="animate-spin -ml-1 mr-2 h-4 w-4" fill="none" viewBox="0 0 24 24">
+                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                        </svg>
+                        Creating account...
+                    </span>
+                </button>
+            </form>
+
+            <div class="mt-6 text-center">
+                <p class="text-sm text-gray-600">
+                    Already have an account?
+                    <a href="/login" class="text-primary-600 hover:underline font-medium">Sign in</a>
+                </p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    document.getElementById('register-form').addEventListener('htmx:beforeRequest', () => {
+        document.getElementById('register-btn').disabled = true;
+        document.querySelector('.btn-text').classList.add('hidden');
+        document.querySelector('.btn-loading').classList.remove('hidden');
+    });
+    document.getElementById('register-form').addEventListener('htmx:afterRequest', () => {
+        document.getElementById('register-btn').disabled = false;
+        document.querySelector('.btn-text').classList.remove('hidden');
+        document.querySelector('.btn-loading').classList.add('hidden');
+    });
+</script>
+{% endblock %}
