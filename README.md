@@ -1,12 +1,12 @@
-# Gladtidings Help Desk - Ticketing System
+# Gladtidings Help Desk - Ticketing System v2
 
-A FastAPI-based IT Help Desk ticketing system with SLA tracking, team management, and public review forms.
+**Client-facing ticketing system** — Complete rewrite with authentication, guided intake, and modern UI.
+
+> **Status:** Phase 0 Foundation (In Progress) — See `UPGRADE_LOG.md` for detailed progress tracking.
 
 ---
 
-## 🚀 **NEW: Version 2 Rewrite (In Progress)**
-
-**Client-facing ticketing system** — Complete rewrite with authentication, guided intake, and modern UI.
+## 📋 Key Resources
 
 | Resource | Link | Description |
 |----------|------|-------------|
@@ -18,162 +18,121 @@ A FastAPI-based IT Help Desk ticketing system with SLA tracking, team management
 
 ---
 
-## 🚀 Quickest Team Setup: Deploy to Railway (Free, 2 minutes)
+## 🏗️ Architecture Overview
 
-**No local installation needed for teammates.** Deploy once, everyone uses the URL.
-
-### Deploy to Railway
-1. Go to **https://railway.app** → Login with GitHub
-2. Click **"New Project"** → **"Deploy from GitHub repo"**
-3. Select `gladtidings-softwere.co-ticketing-system` → **"Deploy Now"**
-4. Wait ~2 minutes for build/deploy
-5. Click service → **Settings** → **Domains** → Copy URL (e.g., `https://gladtidings-helpdesk.up.railway.app`)
-6. Open URL → **Settings** page → Set **Public Base URL** to your Railway URL → Save
-7. **Share the URL with your team** - works on any device (phone, laptop, tablet)
-
-### Auto-Updates
-Push to GitHub → Railway auto-redeploys:
-```bash
-git add . && git commit -m "changes" && git push
-```
+| Layer | Technology |
+|-------|------------|
+| **Backend** | FastAPI (async) + Python 3.11 |
+| **Database** | PostgreSQL (asyncpg) / SQLite (dev) |
+| **Auth** | FastAPI Users + JWT (roles: client, agent, admin) |
+| **Frontend** | Jinja2 + Tailwind CSS + HTMX + Alpine.js |
+| **Deployment** | Railway + Custom Domain (`support.gladtidings-software.co`) |
+| **Email** | Resend |
+| **File Storage** | Cloudflare R2 |
 
 ---
 
-## 💻 Local Development Setup
+## 🚀 Quick Start (Development)
 
 ```bash
-# 1. Clone
-git clone https://github.com/Nictitan/gladtidings-softwere.co-ticketing-system.git
+# 1. Clone v2 branch
+git clone -b feat/client-ticketing-v2 https://github.com/Nictitan/gladtidings-softwere.co-ticketing-system.git
 cd gladtidings-softwere.co-ticketing-system
 
-# 2. Virtual environment
-python -m venv venv
-source venv/bin/activate  # Windows: venv\Scripts\Activate.ps1
-
-# 3. Install deps
+# 2. Install dependencies (use vendor for offline)
 pip install -r requirements.txt
 
+# 3. Set up environment
+cp .env.example .env  # Configure DATABASE_URL, JWT_SECRET_KEY, etc.
+
 # 4. Run
-python main.py
+python -m app.main
 ```
 
 **Access:** http://localhost:8000
 
 ---
 
-## 🌐 Team Access Options
-
-| Option | Best For | Setup Effort |
-|--------|----------|--------------|
-| **Railway (Recommended)** | Production team use | ⭐ Easiest - 2 min, free |
-| **LAN Sharing** | Quick local testing | Low - run on one machine |
-| **Render/Fly.io** | Alternative cloud | Low - similar to Railway |
-| **Local per person** | Development only | Each runs own copy |
-
-### Option 1: Railway (Recommended) ✅
-- Free tier, auto-deploys from GitHub
-- Permanent URL, HTTPS, custom domains
-- **Teammates just click the link**
-
-### Option 2: LAN Sharing (Quick Test)
-1. Run `python main.py` on a machine that stays on
-2. Find LAN IP: `ipconfig` (Win) / `ifconfig` (Mac/Linux)
-3. Team accesses: `http://<LAN-IP>:8000`
-4. **Settings → Public Base URL = `http://<LAN-IP>:8000`**
-
-### Option 3: Render (Alternative)
-1. https://render.com → New → Web Service
-2. Connect GitHub repo → Auto-deploys
-3. Same steps as Railway
-
-### Option 4: Each Runs Locally (Dev Only)
-- Each person runs Quick Start steps
-- Separate databases (not shared)
-
----
-
-## ⚙️ Settings Configuration
-
-Go to **Settings** page in the app:
-
-1. **Response Time Targets** - SLA hours per priority
-2. **Team Members** - Add team, toggle active/inactive
-3. **Public Base URL** - **Required for mobile access**
-   - Railway: `https://your-app.up.railway.app`
-   - LAN: `http://192.168.1.50:8000`
-   - Custom domain: `https://helpdesk.company.com`
-   - Without this, review links use `localhost` (broken on phones)
-
----
-
-## 📱 Mobile Usage
-
-**No app install needed** - it's a responsive web app:
-1. Open the URL in Chrome/Safari
-2. **Menu → "Add to Home Screen"** → Works like a native app
-3. Already includes PWA manifest for offline-ready experience
-
----
-
-## 🏗️ Project Structure
+## 📁 Project Structure (v2)
 
 ```
 ticketing-system/
-├── main.py              # FastAPI application
-├── models.py            # SQLAlchemy models
-├── schemas.py           # Pydantic schemas
-├── database.py          # Database configuration
-├── requirements.txt     # Python dependencies
-├── railway.json         # Railway deployment config
-├── Procfile             # Render/Heroku config
-├── runtime.txt          # Python version
-├── tickets.db           # SQLite database (auto-created)
-├── templates/           # Jinja2 HTML templates
-│   ├── base.html
-│   ├── dashboard.html
-│   ├── ticket_detail.html
-│   ├── ticket_form.html
-│   ├── settings.html
-│   ├── public_form.html
-│   └── partials/
-└── static/              # Static assets
+├── app/
+│   ├── main.py                 # FastAPI entry point
+│   ├── core/                   # Config, security, database, auth
+│   ├── models/                 # SQLAlchemy models (User, Ticket, IntakeForm)
+│   ├── schemas/                # Pydantic schemas
+│   ├── api/                    # API routes (auth, tickets, intake-forms)
+│   ├── templates/              # Jinja2 templates
+│   │   ├── base.html
+│   │   ├── auth/               # Login, register, password reset
+│   │   ├── client/             # Client portal (my-tickets, intake wizard)
+│   │   └── agent/              # Agent portal (dashboard, ticket management)
+│   └── static/                 # Static assets
+├── vendor/                     # Offline dependencies (gitignored)
+│   ├── python/                 # Python wheels
+│   └── static/js/              # HTMX, Alpine, Framer Motion, Lucide
+├── scripts/
+│   └── vendor_deps.sh          # Download all deps for offline dev
+├── UPGRADE_LOG.md              # Team planning & progress tracking
+├── requirements.txt            # Python dependencies
+├── requirements-dev.txt        # Dev dependencies
+└── .env.example                # Environment template
 ```
 
 ---
 
-## ✨ Key Features
+## ✨ Key Features (v2)
 
 | Feature | Description |
 |---------|-------------|
-| **Ticket Management** | Create, update, park, close, reset, delete tickets |
-| **SLA Tracking** | Auto-calculates Met/Missed/Pending based on priority targets |
-| **Priority Levels** | Critical (2hr), Technical (8hr), Ordinary (24hr) - configurable |
-| **Team Management** | Add/remove members, assign ticket owners |
-| **Public Review Form** | Shareable link for users to submit tickets |
-| **Feedback Collection** | Send feedback requests on closed tickets |
-| **Reports** | Weekly/monthly with SLA metrics |
+| **Role-Based Access** | Client (schools), Agent (help desk), Admin |
+| **Guided Intake Wizard** | Structured questioning — no free-form essays |
+| **Ticket Distribution** | Claim, assign, round-robin, workload balancing |
+| **Client Portal** | My tickets, status tracking, replies, feedback |
+| **Agent Dashboard** | Stats, assignments, SLA monitoring, bulk actions |
+| **Dynamic Intake Forms** | JSON schema-driven, conditional logic, versioning |
+| **Real-time Updates** | SSE for live dashboard, HTMX for partial updates |
+| **Audit Trail** | Full history of all ticket changes |
+| **Email Notifications** | Resend integration (status changes, replies, etc.) |
+| **File Attachments** | Cloudflare R2 via presigned URLs |
+| **PWA Ready** | Installable, offline-capable |
 
 ---
 
-## 🔧 Requirements
+## 🔐 Roles & Access
 
-- Python 3.10+
-- Dependencies: `fastapi`, `uvicorn`, `sqlalchemy`, `pydantic`, `jinja2`, `python-multipart`
+| Role | Capabilities |
+|------|--------------|
+| **Client** | Submit tickets via guided wizard, view own tickets, reply, give feedback |
+| **Agent** | Full ticket CRUD, claim/assign, internal notes, workload view, reports |
+| **Admin** | User management, intake form builder, system settings, audit logs |
 
 ---
 
-## 🐛 Common Issues
+## 📊 Phase 0 Progress
 
-| Issue | Solution |
-|-------|----------|
-| "Address already in use" | `pkill -f "python main.py"` |
-| Review link broken on phone | Set **Public Base URL** in Settings |
-| SLA not calculating | Ensure `first_reply_at` is set on first response |
-| Database locked | Only run one server instance |
-| Railway deploy fails | Check build logs, ensure `requirements.txt` is correct |
+See `UPGRADE_LOG.md` for detailed checklist and progress tracking.
+
+| Phase | Focus | Status |
+|-------|-------|--------|
+| **0: Foundation** | Auth, DB, API, Templates | 🔄 ~75% |
+| **1: Client Portal** | My tickets, intake wizard, detail | ⏳ |
+| **2: Guided Intake** | Dynamic forms, conditional logic | ⏳ |
+| **3: Agent Tools** | Distribution, workload, bulk actions | ⏳ |
+| **4: Polish & Scale** | SSE, audit, attachments, tests | ⏳ |
+
+---
+
+## 🤝 Team Access
+
+1. **Read `UPGRADE_LOG.md`** — Start here for architecture decisions and task assignments
+2. **Review PR** — [`feat/client-ticketing-v2`](https://github.com/Nictitan/gladtidings-softwere.co-ticketing-system/pull/new/feat/client-ticketing-v2)
+3. **Run locally** — Follow Quick Start above
+4. **Pick tasks** — Update checkboxes in `UPGRADE_LOG.md` as you complete them
 
 ---
 
 ## 📄 License
 
-Internal use - Gladtidings Software Ltd
+Internal use — Gladtidings Software Ltd
