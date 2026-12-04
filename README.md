@@ -20,8 +20,6 @@ A FastAPI-based IT Help Desk ticketing system with SLA tracking, team management
 
 ## 🚀 Quickest Team Setup: Deploy to Railway (Free, 2 minutes)
 
-## 🚀 Quickest Team Setup: Deploy to Railway (Free, 2 minutes)
-
 **No local installation needed for teammates.** Deploy once, everyone uses the URL.
 
 ### Deploy to Railway
