@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+
+{% block title %}Verify Email - Gladtidings Help Desk{% endblock %}
+
+{% block content %}
+<div class="min-h-[calc(100vh-200px)] flex items-center justify-center">
+    <div class="w-full max-w-md">
+        <div class="text-center mb-8">
+            <h1 class="text-3xl font-bold text-gray-900">Verify Your Email</h1>
+            <p class="text-gray-600 mt-2">Confirm your email address to activate your account</p>
+        </div>
+
+        <div class="card p-8">
+            <form hx-post="/api/auth/verify" hx-target="#verify-form" hx-swap="outerHTML" id="verify-form" class="space-y-6">
+                <input type="hidden" name="token" value="{{ token }}">
+
+                {% if error %}
+                <div class="bg-red-50 border border-red-200 text-red-800 p-4 rounded-lg" role="alert">
+                    {{ error }}
+                </div>
+                {% endif %}
+
+                {% if success %}
+                <div class="bg-green-50 border border-green-200 text-green-800 p-4 rounded-lg text-center" role="alert">
+                    <svg class="w-12 h-12 mx-auto text-green-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                    </svg>
+                    <h3 class="mt-2 text-lg font-semibold">Email Verified Successfully</h3>
+                    <p class="mt-1">Your account is now active. <a href="/login" class="text-primary-600 hover:underline font-medium">Sign in</a> to continue.</p>
+                </div>
+                {% else %}
+                <div class="text-center">
+                    <svg class="w-16 h-16 mx-auto text-primary-100" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"></path>
+                    </svg>
+                    <h3 class="mt-4 text-lg font-semibold text-gray-900">Check Your Email</h3>
+                    <p class="mt-1 text-gray-600">We've sent a verification link to your email. Click the link to verify your account.</p>
+                    <p class="mt-2 text-sm text-gray-500">Didn't receive it? <a href="/auth/resend-verification" class="text-primary-600 hover:underline">Resend</a></p>
+                </div>
+
+                <button type="submit" class="btn-primary w-full" id="verify-btn">
+                    <span class="btn-text">I've Clicked the Link - Verify</span>
+                    <span class="btn-loading hidden">
+                        <svg class="animate-spin -ml-1 mr-2 h-4 w-4" fill="none" viewBox="0 0 24 24">
+                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                        </svg>
+                        Verifying...
+                    </span>
+                </button>
+                {% endif %}
+            </form>
+
+            <div class="mt-6 text-center">
+                <p class="text-sm text-gray-600">
+                    <a href="/login" class="text-primary-600 hover:underline font-medium">Back to Sign In</a>
+                </p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    document.getElementById('verify-form')?.addEventListener('htmx:beforeRequest', () => {
+        const btn = document.getElementById('verify-btn');
+        if (btn) {
+            btn.disabled = true;
+            btn.querySelector('.btn-text')?.classList.add('hidden');
+            btn.querySelector('.btn-loading')?.classList.remove('hidden');
+        }
+    });
+    document.getElementById('verify-form')?.addEventListener('htmx:afterRequest', () => {
+        const btn = document.getElementById('verify-btn');
+        if (btn) {
+            btn.disabled = false;
+            btn.querySelector('.btn-text')?.classList.remove('hidden');
+            btn.querySelector('.btn-loading')?.classList.add('hidden');
+        }
+    });
+</script>
+{% endblock %}

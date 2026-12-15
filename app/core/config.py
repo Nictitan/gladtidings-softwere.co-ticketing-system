@@ -37,7 +37,10 @@ class Settings(BaseSettings):
     R2_SECRET_ACCESS_KEY: Optional[str] = None
     R2_BUCKET_NAME: Optional[str] = None
     R2_PUBLIC_URL: Optional[str] = None
-    
+
+    # Public URL for email links
+    PUBLIC_BASE_URL: Optional[str] = None
+
     # CORS
     CORS_ORIGINS: List[str] = ["http://localhost:8000", "http://127.0.0.1:8000"]
     
