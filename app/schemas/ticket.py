@@ -164,3 +164,17 @@ class TicketStats(BaseModel):
     by_product: Dict[str, int]
     sla_met_percentage: float
     avg_response_time_hours: Optional[float] = None
+
+
+# R2 Presigned Upload Schemas
+class PresignedUploadRequest(BaseModel):
+    filename: str = Field(..., min_length=1, max_length=255)
+    content_type: str = Field(..., min_length=1, max_length=100)
+    max_size_mb: Optional[int] = Field(10, ge=1, le=100)
+
+
+class PresignedUploadResponse(BaseModel):
+    upload_url: str
+    fields: Dict[str, str]
+    key: str
+    expires_at: datetime

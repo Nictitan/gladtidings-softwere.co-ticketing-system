@@ -3,14 +3,15 @@ from datetime import datetime, timezone, timedelta
 from typing import Optional, List
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Depends, HTTPException, status, Query, BackgroundTasks
 from sqlalchemy import select, func, or_, and_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.auth import get_current_client, get_current_agent, get_current_admin
+from app.core.config import get_settings
 from app.core.database import get_async_session
-from app.models.ticket import Ticket, TicketComment, Attachment, PriorityEnum, StatusEnum, SourceEnum, ProductEnum
+from app.models.ticket import Ticket, TicketComment, Attachment, PriorityEnum, StatusEnum, SourceEnum, ProductEnum, AuditLog
 from app.models.user import User, UserRole
 from app.schemas.ticket import (
     TicketCreate,
@@ -27,10 +28,21 @@ from app.schemas.ticket import (
     AttachmentResponse,
     SLAConfig,
     TicketStats,
+    PresignedUploadRequest,
+    PresignedUploadResponse,
 )
+from app.services.email import (
+    send_ticket_created_email,
+    send_ticket_assigned_email,
+    send_ticket_status_changed_email,
+    send_ticket_replied_email,
+    send_ticket_resolved_email,
+)
+from app.services.storage import create_attachment_upload_url
 
 router = APIRouter(prefix="/tickets", tags=["Tickets"])
 
+settings = get_settings()
 
 # SLA Configuration
 SLA_HOURS = {
@@ -46,9 +58,15 @@ def calculate_sla_deadline(priority: PriorityEnum, created_at: datetime) -> date
     return created_at + timedelta(hours=hours)
 
 
+def get_portal_url() -> str:
+    """Get the portal base URL from settings or construct from request."""
+    return settings.PUBLIC_BASE_URL or "https://support.gladtidings-software.co"
+
+
 @router.post("", response_model=TicketResponse, status_code=status.HTTP_201_CREATED, summary="Create ticket (client)")
 async def create_ticket(
     ticket_data: TicketCreate,
+    background_tasks: BackgroundTasks,
     client: User = Depends(get_current_client),
     session: AsyncSession = Depends(get_async_session),
 ):
@@ -84,6 +102,19 @@ async def create_ticket(
     session.add(ticket)
     await session.commit()
     await session.refresh(ticket)
+    
+    # Send notification email in background
+    portal_url = get_portal_url()
+    background_tasks.add_task(
+        send_ticket_created_email,
+        to_email=client.email,
+        ticket_number=ticket.ticket_number,
+        product=ticket.product.value,
+        priority=ticket.priority.value,
+        description=ticket.description,
+        ticket_id=ticket.id,
+        portal_url=portal_url,
+    )
     
     return ticket
 
@@ -311,12 +342,13 @@ async def update_ticket(
 async def update_ticket_status(
     ticket_id: int,
     status_data: TicketStatusUpdate,
+    background_tasks: BackgroundTasks,
     agent: User = Depends(get_current_agent),
     session: AsyncSession = Depends(get_async_session),
 ):
     """Update ticket status (agents only)."""
     result = await session.execute(
-        select(Ticket).where(Ticket.id == ticket_id)
+        select(Ticket).options(selectinload(Ticket.client)).where(Ticket.id == ticket_id)
     )
     ticket = result.scalar_one_or_none()
     
@@ -348,6 +380,32 @@ async def update_ticket_status(
     await session.commit()
     await session.refresh(ticket)
     
+    # Send notification email to client in background
+    if ticket.client:
+        portal_url = get_portal_url()
+        background_tasks.add_task(
+            send_ticket_status_changed_email,
+            to_email=ticket.client.email,
+            ticket_number=ticket.ticket_number,
+            old_status=old_status.value,
+            new_status=status_data.status.value,
+            ticket_id=ticket.id,
+            portal_url=portal_url,
+        )
+        
+        # If resolved, send resolved email with feedback link
+        if status_data.status == StatusEnum.CLOSED:
+            feedback_url = f"{portal_url}/feedback/{ticket.ticket_number}"
+            background_tasks.add_task(
+                send_ticket_resolved_email,
+                to_email=ticket.client.email,
+                ticket_number=ticket.ticket_number,
+                cause=ticket.cause or "Issue resolved.",
+                ticket_id=ticket.id,
+                portal_url=portal_url,
+                feedback_url=feedback_url,
+            )
+    
     return ticket
 
 
@@ -355,12 +413,13 @@ async def update_ticket_status(
 async def assign_ticket(
     ticket_id: int,
     assign_data: TicketAssignRequest,
+    background_tasks: BackgroundTasks,
     agent: User = Depends(get_current_agent),
     session: AsyncSession = Depends(get_async_session),
 ):
     """Assign or reassign ticket (agents only)."""
     result = await session.execute(
-        select(Ticket).where(Ticket.id == ticket_id)
+        select(Ticket).options(selectinload(Ticket.client), selectinload(Ticket.assigned_agent)).where(Ticket.id == ticket_id)
     )
     ticket = result.scalar_one_or_none()
     
@@ -368,10 +427,13 @@ async def assign_ticket(
         raise HTTPException(status_code=404, detail="Ticket not found")
     
     old_agent_id = ticket.assigned_agent_id
+    new_agent_id = None
     if assign_data.assigned_agent_id:
-        ticket.assigned_agent_id = UUID(assign_data.assigned_agent_id)
+        new_agent_id = UUID(assign_data.assigned_agent_id)
+        ticket.assigned_agent_id = new_agent_id
     else:
         # "Assign to me"
+        new_agent_id = agent.id
         ticket.assigned_agent_id = agent.id
     
     ticket.updated_at = datetime.now(timezone.utc)
@@ -390,18 +452,36 @@ async def assign_ticket(
     await session.commit()
     await session.refresh(ticket)
     
+    # Send notification email to client in background
+    if ticket.client:
+        portal_url = get_portal_url()
+        # Get new agent name
+        new_agent_result = await session.execute(select(User).where(User.id == new_agent_id))
+        new_agent = new_agent_result.scalar_one_or_none()
+        agent_name = new_agent.display_name if new_agent else "Support Team"
+        
+        background_tasks.add_task(
+            send_ticket_assigned_email,
+            to_email=ticket.client.email,
+            ticket_number=ticket.ticket_number,
+            agent_name=agent_name,
+            ticket_id=ticket.id,
+            portal_url=portal_url,
+        )
+    
     return ticket
 
 
 @router.post("/{ticket_id}/claim", response_model=TicketResponse, summary="Claim ticket (assign to me)")
 async def claim_ticket(
     ticket_id: int,
+    background_tasks: BackgroundTasks,
     agent: User = Depends(get_current_agent),
     session: AsyncSession = Depends(get_async_session),
 ):
     """Claim unassigned ticket (assign to me)."""
     result = await session.execute(
-        select(Ticket).where(Ticket.id == ticket_id)
+        select(Ticket).options(selectinload(Ticket.client)).where(Ticket.id == ticket_id)
     )
     ticket = result.scalar_one_or_none()
     
@@ -437,6 +517,18 @@ async def claim_ticket(
     await session.commit()
     await session.refresh(ticket)
     
+    # Send notification email to client in background
+    if ticket.client:
+        portal_url = get_portal_url()
+        background_tasks.add_task(
+            send_ticket_assigned_email,
+            to_email=ticket.client.email,
+            ticket_number=ticket.ticket_number,
+            agent_name=agent.display_name,
+            ticket_id=ticket.id,
+            portal_url=portal_url,
+        )
+    
     return ticket
 
 
@@ -445,6 +537,7 @@ async def claim_ticket(
 async def add_comment(
     ticket_id: int,
     comment_data: TicketCommentCreate,
+    background_tasks: BackgroundTasks,
     client: Optional[User] = Depends(get_current_client),
     agent: Optional[User] = Depends(get_current_agent),
     session: AsyncSession = Depends(get_async_session),
@@ -454,7 +547,7 @@ async def add_comment(
     is_agent = agent is not None
     
     result = await session.execute(
-        select(Ticket).where(Ticket.id == ticket_id)
+        select(Ticket).options(selectinload(Ticket.client)).where(Ticket.id == ticket_id)
     )
     ticket = result.scalar_one_or_none()
     
@@ -485,6 +578,42 @@ async def add_comment(
     
     await session.commit()
     await session.refresh(comment)
+    
+    # Send notification email in background (skip for internal notes)
+    if not comment.is_internal and ticket.client:
+        portal_url = get_portal_url()
+        author_role = "agent" if is_agent else "client"
+        # Send to the other party
+        if client:
+            # Client replied - notify agent
+            if ticket.assigned_agent_id:
+                agent_result = await session.execute(select(User).where(User.id == ticket.assigned_agent_id))
+                assigned_agent = agent_result.scalar_one_or_none()
+                if assigned_agent:
+                    background_tasks.add_task(
+                        send_ticket_replied_email,
+                        to_email=assigned_agent.email,
+                        ticket_number=ticket.ticket_number,
+                        author_name=current_user.display_name,
+                        author_role=author_role,
+                        content=comment.content,
+                        ticket_id=ticket.id,
+                        portal_url=portal_url,
+                        is_internal=False,
+                    )
+        else:
+            # Agent replied - notify client
+            background_tasks.add_task(
+                send_ticket_replied_email,
+                to_email=ticket.client.email,
+                ticket_number=ticket.ticket_number,
+                author_name=current_user.display_name,
+                author_role=author_role,
+                content=comment.content,
+                ticket_id=ticket.id,
+                portal_url=portal_url,
+                is_internal=False,
+            )
     
     return comment
 
@@ -528,17 +657,83 @@ async def get_comments(
     return comments
 
 
-# Attachments (placeholder - R2 integration needed)
-@router.post("/{ticket_id}/attachments", response_model=AttachmentResponse, status_code=status.HTTP_201_CREATED, summary="Upload attachment")
-async def upload_attachment(
+# Attachments - R2 Presigned URL Flow
+@router.post("/{ticket_id}/attachments/presign", response_model=PresignedUploadResponse, summary="Get presigned upload URL for attachment")
+async def get_attachment_presigned_url(
     ticket_id: int,
-    # file: UploadFile = File(...),  # Will implement with R2 presigned URLs
+    request: PresignedUploadRequest,
     client: Optional[User] = Depends(get_current_client),
     agent: Optional[User] = Depends(get_current_agent),
     session: AsyncSession = Depends(get_async_session),
 ):
-    """Upload attachment to ticket (R2 presigned URL flow)."""
-    raise HTTPException(status_code=501, detail="R2 presigned URL upload not yet implemented")
+    """Get presigned URL for direct browser upload to R2."""
+    result = await session.execute(
+        select(Ticket).where(Ticket.id == ticket_id)
+    )
+    ticket = result.scalar_one_or_none()
+    
+    if not ticket:
+        raise HTTPException(status_code=404, detail="Ticket not found")
+    
+    # Client can only upload to own tickets
+    if client and ticket.client_id != client.id:
+        raise HTTPException(status_code=403, detail="Not your ticket")
+    
+    presigned = await create_attachment_upload_url(
+        filename=request.filename,
+        content_type=request.content_type,
+        max_size_mb=request.max_size_mb or 10,
+        ticket_id=ticket_id,
+    )
+    
+    return PresignedUploadResponse(
+        upload_url=presigned.upload_url,
+        fields=presigned.fields,
+        key=presigned.key,
+        expires_at=presigned.expires_at,
+    )
+
+
+@router.post("/{ticket_id}/attachments", response_model=AttachmentResponse, status_code=status.HTTP_201_CREATED, summary="Register attachment after upload")
+async def register_attachment(
+    ticket_id: int,
+    key: str,
+    filename: str,
+    content_type: str,
+    size_bytes: int,
+    client: Optional[User] = Depends(get_current_client),
+    agent: Optional[User] = Depends(get_current_agent),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Register attachment in database after client uploads to R2."""
+    result = await session.execute(
+        select(Ticket).where(Ticket.id == ticket_id)
+    )
+    ticket = result.scalar_one_or_none()
+    
+    if not ticket:
+        raise HTTPException(status_code=404, detail="Ticket not found")
+    
+    # Client can only attach to own tickets
+    if client and ticket.client_id != client.id:
+        raise HTTPException(status_code=403, detail="Not your ticket")
+    
+    current_user = client or agent
+    
+    attachment = Attachment(
+        ticket_id=ticket_id,
+        uploaded_by_id=current_user.id,
+        filename=filename,
+        content_type=content_type,
+        size_bytes=size_bytes,
+        r2_key=key,
+    )
+    
+    session.add(attachment)
+    await session.commit()
+    await session.refresh(attachment)
+    
+    return attachment
 
 
 @router.get("/{ticket_id}/attachments", response_model=List[AttachmentResponse], summary="Get ticket attachments")

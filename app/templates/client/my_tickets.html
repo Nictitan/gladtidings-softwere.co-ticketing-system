@@ -1,0 +1,181 @@
+{% extends "base.html" %}
+
+{% block title %}My Tickets - Gladtidings Help Desk{% endblock %}
+
+{% block nav_links %}
+<a href="/my-tickets" class="text-sm font-medium text-primary-600">My Tickets</a>
+<a href="/tickets/new" class="text-sm font-medium text-gray-600 hover:text-gray-900">New Ticket</a>
+{% endblock %}
+
+{% block user_menu %}
+<div class="flex items-center gap-3">
+    <span class="text-sm text-gray-600 hidden sm:block">{{ current_user.full_name or current_user.email.split('@')[0] }}</span>
+    <a href="/auth/me" class="text-sm font-medium text-gray-600 hover:text-gray-900">Profile</a>
+    <form hx-post="/api/auth/logout" hx-target="body" hx-swap="innerHTML" class="inline">
+        <button type="submit" class="text-sm font-medium text-gray-600 hover:text-gray-900">Sign out</button>
+    </form>
+</div>
+{% endblock %}
+
+{% block content %}
+<div class="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+    <div>
+        <h1 class="text-2xl font-bold text-gray-900">My Tickets</h1>
+        <p class="text-gray-500 mt-1">Track and manage your submitted tickets</p>
+    </div>
+    <a href="/tickets/new" class="btn-primary">
+        <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path>
+        </svg>
+        New Ticket
+    </a>
+</div>
+
+<!-- Stats Summary -->
+<div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+    <div class="card p-4">
+        <p class="text-sm text-gray-500">Total</p>
+        <p class="text-2xl font-bold text-gray-900">{{ tickets|length }}</p>
+    </div>
+    <div class="card p-4 border-l-4 border-blue-500">
+        <p class="text-sm text-gray-500">Open</p>
+        <p class="text-2xl font-bold text-blue-600">{{ tickets|selectattr('status', 'in', ['New', 'In progress'])|list|length }}</p>
+    </div>
+    <div class="card p-4 border-l-4 border-green-500">
+        <p class="text-sm text-gray-500">Resolved</p>
+        <p class="text-2xl font-bold text-green-600">{{ tickets|selectattr('status', 'equalto', 'Closed')|list|length }}</p>
+    </div>
+    <div class="card p-4 border-l-4 border-amber-500">
+        <p class="text-sm text-gray-500">Waiting</p>
+        <p class="text-2xl font-bold text-amber-600">{{ tickets|selectattr('status', 'equalto', 'Parked (waiting for information)')|list|length }}</p>
+    </div>
+</div>
+
+<!-- Filters -->
+<div class="card p-4 mb-6">
+    <form class="flex flex-col sm:flex-row gap-4" hx-get="/my-tickets" hx-target="#tickets-table" hx-push-url="true">
+        <div class="flex-1">
+            <label for="status-filter" class="label">Status</label>
+            <select name="status" id="status-filter" class="input mt-1" hx-trigger="change">
+                <option value="">All Statuses</option>
+                <option value="New" {% if request.query_params.get('status') == 'New' %}selected{% endif %}>New</option>
+                <option value="In progress" {% if request.query_params.get('status') == 'In progress' %}selected{% endif %}>In Progress</option>
+                <option value="Parked (waiting for information)" {% if request.query_params.get('status') == 'Parked (waiting for information)' %}selected{% endif %}>Parked</option>
+                <option value="Escalated" {% if request.query_params.get('status') == 'Escalated' %}selected{% endif %}>Escalated</option>
+                <option value="Closed" {% if request.query_params.get('status') == 'Closed' %}selected{% endif %}>Closed</option>
+            </select>
+        </div>
+        <div class="flex-1">
+            <label for="priority-filter" class="label">Priority</label>
+            <select name="priority" id="priority-filter" class="input mt-1" hx-trigger="change">
+                <option value="">All Priorities</option>
+                <option value="Critical (users blocked)" {% if request.query_params.get('priority') == 'Critical (users blocked)' %}selected{% endif %}>Critical</option>
+                <option value="Technical problem (not working properly)" {% if request.query_params.get('priority') == 'Technical problem (not working properly)' %}selected{% endif %}>Technical</option>
+                <option value="Ordinary enquiry" {% if request.query_params.get('priority') == 'Ordinary enquiry' %}selected{% endif %}>Ordinary</option>
+            </select>
+        </div>
+        <div class="flex-1">
+            <label for="product-filter" class="label">Product</label>
+            <select name="product" id="product-filter" class="input mt-1" hx-trigger="change">
+                <option value="">All Products</option>
+                {% for product in products %}
+                <option value="{{ product.value }}" {% if request.query_params.get('product') == product.value %}selected{% endif %}>{{ product.value }}</option>
+                {% endfor %}
+            </select>
+        </div>
+    </form>
+</div>
+
+<!-- Tickets Table -->
+<div class="card overflow-hidden" id="tickets-table">
+    <div class="overflow-x-auto">
+        <table class="w-full">
+            <thead class="bg-gray-50">
+                <tr>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Ticket</th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Product</th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Description</th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Priority</th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Created</th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">SLA</th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-200">
+                {% for ticket in tickets %}
+                <tr class="hover:bg-gray-50 transition-colors {% if ticket.status == 'Parked (waiting for information)' %}bg-amber-50{% endif %}">
+                    <td class="px-4 py-4">
+                        <a href="/tickets/{{ ticket.id }}" class="font-mono text-sm font-medium text-primary-600 hover:underline">{{ ticket.ticket_number }}</a>
+                    </td>
+                    <td class="px-4 py-4 text-sm text-gray-900">{{ ticket.product.value }}</td>
+                    <td class="px-4 py-4 text-sm text-gray-600 max-w-xs truncate">{{ ticket.description[:100] }}{% if ticket.description|length > 100 %}...{% endif %}</td>
+                    <td class="px-4 py-4">
+                        <span class="inline-flex px-2 py-1 text-xs font-semibold rounded-full
+                            {% if ticket.priority.value == 'Critical (users blocked)' %}badge-critical
+                            {% elif ticket.priority.value == 'Technical problem (not working properly)' %}badge-technical
+                            {% else %}badge-ordinary{% endif %}">
+                            {{ ticket.priority.value.split(' ')[0] }}
+                        </span>
+                    </td>
+                    <td class="px-4 py-4">
+                        <span class="inline-flex px-2 py-1 text-xs font-semibold rounded-full
+                            {% if ticket.status == 'New' %}bg-gray-100 text-gray-800
+                            {% elif ticket.status == 'In progress' %}bg-blue-100 text-blue-800
+                            {% elif ticket.status == 'Parked (waiting for information)' %}bg-amber-100 text-amber-800
+                            {% elif ticket.status == 'Escalated' %}bg-purple-100 text-purple-800
+                            {% else %}bg-green-100 text-green-800{% endif %}">
+                            {{ ticket.status }}
+                        </span>
+                    </td>
+                    <td class="px-4 py-4 text-sm text-gray-500">{{ ticket.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+                    <td class="px-4 py-4">
+                        {% if ticket.sla_met is not none %}
+                        <span class="inline-flex px-2 py-1 text-xs font-semibold rounded-full
+                            {% if ticket.sla_met %}badge-met{% else %}badge-missed{% endif %}">
+                            {% if ticket.sla_met %}✓ Met{% else %}✗ Missed{% endif %}
+                        </span>
+                        {% else %}
+                        <span class="badge-pending">⏳ Pending</span>
+                        {% endif %}
+                    </td>
+                    <td class="px-4 py-4">
+                        <div class="flex items-center gap-2">
+                            <a href="/tickets/{{ ticket.id }}" class="text-sm text-primary-600 hover:underline">View</a>
+                            {% if ticket.status == 'Closed' and not ticket.feedback_received %}
+                            <a href="/feedback/{{ ticket.ticket_number }}" target="_blank" class="text-sm text-green-600 hover:underline">Feedback</a>
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="8" class="px-4 py-8 text-center text-gray-500">
+                        <svg class="w-12 h-12 mx-auto text-gray-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"></path>
+                        </svg>
+                        <p class="mt-2 text-gray-500">No tickets yet</p>
+                        <p class="text-sm text-gray-400">Click "New Ticket" to submit your first request</p>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    <!-- Pagination -->
+    {% if pagination.pages > 1 %}
+    <div class="px-4 py-3 border-t border-gray-200 flex items-center justify-between">
+        <p class="text-sm text-gray-500">Page {{ pagination.page }} of {{ pagination.pages }} ({{ pagination.total }} total)</p>
+        <div class="flex items-center gap-2">
+            {% if pagination.page > 1 %}
+            <a href="?page={{ pagination.page - 1 }}&status={{ request.query_params.get('status', '') }}&priority={{ request.query_params.get('priority', '') }}&product={{ request.query_params.get('product', '') }}" class="btn-secondary text-sm">Previous</a>
+            {% endif %}
+            {% if pagination.page < pagination.pages %}
+            <a href="?page={{ pagination.page + 1 }}&status={{ request.query_params.get('status', '') }}&priority={{ request.query_params.get('priority', '') }}&product={{ request.query_params.get('product', '') }}" class="btn-primary text-sm">Next</a>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

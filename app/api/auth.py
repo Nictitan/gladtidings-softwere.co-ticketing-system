@@ -1,5 +1,9 @@
 """Authentication API routes."""
-from fastapi import APIRouter, Depends, HTTPException, status, Request, Response
+from datetime import datetime, timezone
+from typing import Optional
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, status, Request, Response, BackgroundTasks
 from fastapi_users import FastAPIUsers
 from fastapi_users.authentication import Authenticator
 from fastapi_users.exceptions import UserAlreadyExists
@@ -13,8 +17,9 @@ from app.core.auth import (
     get_current_admin,
     UserManager,
 )
+from app.core.config import get_settings
 from app.core.database import get_async_session
-from app.core.security import hash_password, create_token_pair, decode_token
+from app.core.security import hash_password, verify_password, create_token_pair, decode_token
 from app.models.user import User, UserRole, UserStatus
 from app.schemas.user import (
     UserResponse,
@@ -26,10 +31,17 @@ from app.schemas.user import (
     PasswordResetRequest,
     PasswordResetConfirm,
     EmailVerificationRequest,
+    VerificationRequest,
     ChangePasswordRequest,
+)
+from app.services.email import (
+    send_password_reset_email,
+    send_email_verification_email,
 )
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
+
+settings = get_settings()
 
 
 # Include FastAPI Users routers
@@ -91,6 +103,7 @@ async def login(
 @router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED, summary="Register new client")
 async def register(
     user_data: RegisterRequest,
+    background_tasks: BackgroundTasks,
     user_manager: UserManager = Depends(fastapi_users.get_user_manager),
 ):
     """Register a new client (public endpoint)."""
@@ -105,11 +118,120 @@ async def register(
                 role=UserRole.CLIENT,
             )
         )
+        
+        # Send verification email in background
+        if settings.RESEND_API_KEY:
+            portal_url = settings.PUBLIC_BASE_URL or "https://support.gladtidings-software.co"
+            verify_url = f"{portal_url}/verify-email?token={user.verification_token}"
+            background_tasks.add_task(
+                send_email_verification_email,
+                to_email=user.email,
+                user_name=user.display_name,
+                verify_url=verify_url,
+            )
+        
         return user
     except UserAlreadyExists:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="User with this email already exists",
+        )
+
+
+# Request password reset
+@router.post("/forgot-password", summary="Request password reset")
+async def forgot_password(
+    request: PasswordResetRequest,
+    background_tasks: BackgroundTasks,
+    user_manager: UserManager = Depends(fastapi_users.get_user_manager),
+):
+    """Request password reset email."""
+    user = await user_manager.get_by_email(request.email)
+    if not user:
+        # Don't reveal if email exists
+        return {"message": "If the email exists, a reset link has been sent"}
+    
+    # Generate reset token
+    reset_token = await user_manager.generate_reset_password_token(user)
+    
+    # Send reset email in background
+    if settings.RESEND_API_KEY:
+        portal_url = settings.PUBLIC_BASE_URL or "https://support.gladtidings-software.co"
+        reset_url = f"{portal_url}/reset-password?token={reset_token}"
+        background_tasks.add_task(
+            send_password_reset_email,
+            to_email=user.email,
+            user_name=user.display_name,
+            reset_url=reset_url,
+        )
+    
+    return {"message": "If the email exists, a reset link has been sent"}
+
+
+# Reset password with token
+@router.post("/reset-password", summary="Reset password with token")
+async def reset_password(
+    request: PasswordResetConfirm,
+    user_manager: UserManager = Depends(fastapi_users.get_user_manager),
+):
+    """Reset password using token from email."""
+    try:
+        await user_manager.reset_password(request.token, request.password)
+        return {"message": "Password has been reset successfully"}
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired reset token",
+        )
+
+
+# Request email verification
+@router.post("/request-verification", summary="Request email verification")
+async def request_verification(
+    request: VerificationRequest,
+    background_tasks: BackgroundTasks,
+    user_manager: UserManager = Depends(fastapi_users.get_user_manager),
+):
+    """Request email verification email."""
+    user = await user_manager.get_by_email(request.email)
+    if not user:
+        # Don't reveal if email exists
+        return {"message": "If the email exists, a verification link has been sent"}
+    
+    if user.is_verified:
+        return {"message": "Email is already verified"}
+    
+    # Generate verification token
+    verification_token = await user_manager.generate_verification_token(user)
+    
+    # Send verification email in background
+    if settings.RESEND_API_KEY:
+        portal_url = settings.PUBLIC_BASE_URL or "https://support.gladtidings-software.co"
+        verify_url = f"{portal_url}/verify-email?token={verification_token}"
+        background_tasks.add_task(
+            send_email_verification_email,
+            to_email=user.email,
+            user_name=user.display_name,
+            verify_url=verify_url,
+        )
+    
+    return {"message": "If the email exists, a verification link has been sent"}
+
+
+# Verify email with token
+@router.post("/verify-email", summary="Verify email with token")
+async def verify_email(
+    request: EmailVerificationRequest,
+    user_manager: UserManager = Depends(fastapi_users.get_user_manager),
+):
+    """Verify email using token from email."""
+    try:
+        await user_manager.verify(request.token)
+        return {"message": "Email verified successfully"}
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired verification token",
         )
 
 
@@ -213,8 +335,3 @@ async def create_agent(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="User with this email already exists",
         )
-
-
-# Import at top level to avoid circular imports
-from datetime import datetime, timezone
-from uuid import UUID
