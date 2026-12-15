@@ -116,7 +116,7 @@ See `UPGRADE_LOG.md` for detailed checklist and progress tracking.
 
 | Phase | Focus | Status |
 |-------|-------|--------|
-| **0: Foundation** | Auth, DB, API, Templates | 🔄 ~75% |
+| **0: Foundation** | Auth, DB, API, Templates | 🔄 ~100% |
 | **1: Client Portal** | My tickets, intake wizard, detail | ⏳ |
 | **2: Guided Intake** | Dynamic forms, conditional logic | ⏳ |
 | **3: Agent Tools** | Distribution, workload, bulk actions | ⏳ |
